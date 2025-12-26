@@ -1,51 +1,68 @@
+"use client"
+
+import { useEffect, useState } from "react"
 import { Header } from "@/components/header"
 import { StatsCard } from "@/components/stats-card"
 import { InvoiceTable } from "@/components/invoice-table"
 import { Button } from "@/components/ui/button"
 import { ArrowRight } from "lucide-react"
 import Link from "next/link"
-
-// Mock data for design preview
-const mockInvoices = [
-  {
-    id: "1",
-    invoiceNumber: "#20251219",
-    customer: "Beehive Co.",
-    amount: "₹1,05,500.00",
-    status: "paid" as const,
-    dueDate: "Dec 25, 2025",
-    issueDate: "Dec 19, 2025",
-  },
-  {
-    id: "2",
-    invoiceNumber: "#20251215",
-    customer: "TechStart Inc.",
-    amount: "₹75,000.00",
-    status: "pending" as const,
-    dueDate: "Dec 30, 2025",
-    issueDate: "Dec 15, 2025",
-  },
-  {
-    id: "3",
-    invoiceNumber: "#20251210",
-    customer: "Digital Dreams",
-    amount: "₹2,50,000.00",
-    status: "overdue" as const,
-    dueDate: "Dec 20, 2025",
-    issueDate: "Dec 10, 2025",
-  },
-  {
-    id: "4",
-    invoiceNumber: "#20251205",
-    customer: "CloudNine Systems",
-    amount: "₹45,000.00",
-    status: "draft" as const,
-    dueDate: "-",
-    issueDate: "Dec 05, 2025",
-  },
-]
+import { getInvoiceStats, getRecentInvoices } from "@/app/actions/invoices"
 
 export default function DashboardPage() {
+  const [stats, setStats] = useState({
+    totalRevenue: 0,
+    totalInvoices: 0,
+    pendingAmount: 0,
+    pendingCount: 0,
+    paidAmount: 0,
+    paidCount: 0,
+  })
+  const [recentInvoices, setRecentInvoices] = useState<any[]>([])
+  const [loading, setLoading] = useState(true)
+
+  useEffect(() => {
+    async function loadData() {
+      try {
+        const [statsData, invoicesData] = await Promise.all([getInvoiceStats(), getRecentInvoices(4)])
+
+        setStats(statsData)
+        setRecentInvoices(
+          invoicesData.map((inv: any) => ({
+            id: inv.id,
+            invoiceNumber: inv.invoice_number,
+            customer: inv.customers?.name || "Unknown",
+            amount: `₹${inv.total.toLocaleString("en-IN", { minimumFractionDigits: 2 })}`,
+            status: inv.status as "paid" | "pending" | "overdue" | "draft",
+            dueDate: new Date(inv.due_date).toLocaleDateString("en-US", {
+              month: "short",
+              day: "numeric",
+              year: "numeric",
+            }),
+            issueDate: new Date(inv.issue_date).toLocaleDateString("en-US", {
+              month: "short",
+              day: "numeric",
+              year: "numeric",
+            }),
+          })),
+        )
+      } catch (error) {
+        console.error("Failed to load dashboard data:", error)
+      } finally {
+        setLoading(false)
+      }
+    }
+    loadData()
+  }, [])
+
+  if (loading) {
+    return (
+      <div className="flex flex-1 items-center justify-center min-h-screen">
+        <div className="text-muted-foreground">Loading dashboard...</div>
+      </div>
+    )
+  }
+
   return (
     <div className="flex flex-1 flex-col min-h-screen">
       <Header title="Dashboard" />
@@ -61,13 +78,20 @@ export default function DashboardPage() {
         <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4 mb-8">
           <StatsCard
             title="Total Revenue"
-            value="₹12,45,500"
+            value={`₹${stats.totalRevenue.toLocaleString("en-IN")}`}
             subtitle="This month"
-            trend={{ value: "12%", positive: true }}
           />
-          <StatsCard title="Total Invoices" value="24" subtitle="This month" trend={{ value: "8%", positive: true }} />
-          <StatsCard title="Pending" value="₹3,25,000" subtitle="5 invoices" />
-          <StatsCard title="Paid" value="₹9,20,500" subtitle="19 invoices" />
+          <StatsCard title="Total Invoices" value={stats.totalInvoices.toString()} subtitle="This month" />
+          <StatsCard
+            title="Pending"
+            value={`₹${stats.pendingAmount.toLocaleString("en-IN")}`}
+            subtitle={`${stats.pendingCount} invoices`}
+          />
+          <StatsCard
+            title="Paid"
+            value={`₹${stats.paidAmount.toLocaleString("en-IN")}`}
+            subtitle={`${stats.paidCount} invoices`}
+          />
         </div>
 
         {/* Recent Invoices Section */}
@@ -83,13 +107,19 @@ export default function DashboardPage() {
               asChild
               className="gap-2 font-medium text-primary hover:text-primary hover:bg-primary/10"
             >
-              <Link href="/invoices">
+              <Link href="/dashboard/invoices">
                 View all
                 <ArrowRight className="h-4 w-4" />
               </Link>
             </Button>
           </div>
-          <InvoiceTable invoices={mockInvoices} />
+          {recentInvoices.length > 0 ? (
+            <InvoiceTable invoices={recentInvoices} />
+          ) : (
+            <div className="p-12 text-center text-muted-foreground">
+              No invoices yet. Create your first invoice to get started.
+            </div>
+          )}
         </div>
       </main>
     </div>

@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import Link from "next/link"
 import { Search, Filter, Download, Eye, Edit, Trash2, Plus, Calendar } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -15,58 +15,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { cn } from "@/lib/utils"
-
-// Mock data
-const invoices = [
-  {
-    id: "20251219",
-    customer: "Beehive Co.",
-    amount: 105500.0,
-    status: "paid" as const,
-    dueDate: "Dec 25, 2025",
-    issueDate: "Dec 19, 2025",
-  },
-  {
-    id: "20251215",
-    customer: "TechStart Inc.",
-    amount: 75000.0,
-    status: "pending" as const,
-    dueDate: "Dec 30, 2025",
-    issueDate: "Dec 15, 2025",
-  },
-  {
-    id: "20251210",
-    customer: "Digital Dreams",
-    amount: 250000.0,
-    status: "overdue" as const,
-    dueDate: "Dec 20, 2025",
-    issueDate: "Dec 10, 2025",
-  },
-  {
-    id: "20251205",
-    customer: "CloudNine Systems",
-    amount: 45000.0,
-    status: "draft" as const,
-    dueDate: "-",
-    issueDate: "Dec 5, 2025",
-  },
-  {
-    id: "20251201",
-    customer: "Apex Solutions",
-    amount: 180000.0,
-    status: "paid" as const,
-    dueDate: "Dec 15, 2025",
-    issueDate: "Dec 1, 2025",
-  },
-  {
-    id: "20251125",
-    customer: "Nova Tech",
-    amount: 92000.0,
-    status: "pending" as const,
-    dueDate: "Jan 5, 2026",
-    issueDate: "Nov 25, 2025",
-  },
-]
+import { getAllInvoices, deleteInvoice } from "@/app/actions/invoices"
 
 const statusStyles = {
   paid: "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950 dark:text-emerald-400 dark:border-emerald-800",
@@ -79,11 +28,58 @@ export default function InvoicesPage() {
   const [searchQuery, setSearchQuery] = useState("")
   const [statusFilter, setStatusFilter] = useState<string>("all")
   const [currentPage, setCurrentPage] = useState(1)
+  const [invoices, setInvoices] = useState<any[]>([])
+  const [loading, setLoading] = useState(true)
   const itemsPerPage = 10
+
+  useEffect(() => {
+    loadInvoices()
+  }, [])
+
+  async function loadInvoices() {
+    try {
+      const data = await getAllInvoices()
+      setInvoices(
+        data.map((inv: any) => ({
+          id: inv.id,
+          invoiceNumber: inv.invoice_number,
+          customer: inv.customers?.name || "Unknown",
+          amount: inv.total,
+          status: inv.status,
+          dueDate: new Date(inv.due_date).toLocaleDateString("en-US", {
+            month: "short",
+            day: "numeric",
+            year: "numeric",
+          }),
+          issueDate: new Date(inv.issue_date).toLocaleDateString("en-US", {
+            month: "short",
+            day: "numeric",
+            year: "numeric",
+          }),
+        })),
+      )
+    } catch (error) {
+      console.error("Failed to load invoices:", error)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  async function handleDelete(id: string) {
+    if (confirm("Are you sure you want to delete this invoice?")) {
+      try {
+        await deleteInvoice(id)
+        await loadInvoices()
+      } catch (error) {
+        console.error("Failed to delete invoice:", error)
+        alert("Failed to delete invoice")
+      }
+    }
+  }
 
   const filteredInvoices = invoices.filter((invoice) => {
     const matchesSearch =
-      invoice.id.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      invoice.invoiceNumber.toLowerCase().includes(searchQuery.toLowerCase()) ||
       invoice.customer.toLowerCase().includes(searchQuery.toLowerCase())
     const matchesStatus = statusFilter === "all" || invoice.status === statusFilter
     return matchesSearch && matchesStatus
@@ -91,6 +87,14 @@ export default function InvoicesPage() {
 
   const totalPages = Math.ceil(filteredInvoices.length / itemsPerPage)
   const paginatedInvoices = filteredInvoices.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage)
+
+  if (loading) {
+    return (
+      <div className="flex-1 flex items-center justify-center">
+        <div className="text-muted-foreground">Loading invoices...</div>
+      </div>
+    )
+  }
 
   return (
     <div className="flex-1 overflow-y-auto bg-background p-6 lg:p-8">
@@ -201,79 +205,92 @@ export default function InvoicesPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {paginatedInvoices.map((invoice) => (
-                  <tr key={invoice.id} className="hover:bg-muted/30 transition-colors cursor-pointer group">
-                    <td className="px-6 py-4 w-[140px]">
-                      <span className="font-semibold text-primary">#{invoice.id}</span>
-                    </td>
-                    <td className="px-6 py-4">
-                      <span className="font-medium text-foreground">{invoice.customer}</span>
-                    </td>
-                    <td className="px-6 py-4 w-[160px]">
-                      <span className="font-semibold text-foreground">
-                        ₹{invoice.amount.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
-                      </span>
-                    </td>
-                    <td className="px-6 py-4 w-[120px]">
-                      <Badge variant="outline" className={cn("font-medium capitalize", statusStyles[invoice.status])}>
-                        {invoice.status}
-                      </Badge>
-                    </td>
-                    <td className="px-6 py-4 w-[140px]">
-                      <span className="text-sm text-muted-foreground">{invoice.issueDate}</span>
-                    </td>
-                    <td className="px-6 py-4 w-[140px]">
-                      <span className="text-sm text-muted-foreground">{invoice.dueDate}</span>
-                    </td>
-                    <td className="px-6 py-4 text-right w-[100px]">
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="h-8 w-8 p-0 opacity-0 group-hover:opacity-100 transition-opacity"
-                          >
-                            <span className="sr-only">Open menu</span>
-                            <svg
-                              xmlns="http://www.w3.org/2000/svg"
-                              width="16"
-                              height="16"
-                              viewBox="0 0 24 24"
-                              fill="none"
-                              stroke="currentColor"
-                              strokeWidth="2"
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                            >
-                              <circle cx="12" cy="12" r="1" />
-                              <circle cx="12" cy="5" r="1" />
-                              <circle cx="12" cy="19" r="1" />
-                            </svg>
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="w-[160px]">
-                          <DropdownMenuItem>
-                            <Eye className="mr-2 h-4 w-4" />
-                            View
-                          </DropdownMenuItem>
-                          <DropdownMenuItem>
-                            <Edit className="mr-2 h-4 w-4" />
-                            Edit
-                          </DropdownMenuItem>
-                          <DropdownMenuItem>
-                            <Download className="mr-2 h-4 w-4" />
-                            Download PDF
-                          </DropdownMenuItem>
-                          <DropdownMenuSeparator />
-                          <DropdownMenuItem className="text-red-600 dark:text-red-400">
-                            <Trash2 className="mr-2 h-4 w-4" />
-                            Delete
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
+                {paginatedInvoices.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="px-6 py-12 text-center text-muted-foreground">
+                      No invoices found. Create your first invoice to get started.
                     </td>
                   </tr>
-                ))}
+                ) : (
+                  paginatedInvoices.map((invoice) => (
+                    <tr key={invoice.id} className="hover:bg-muted/30 transition-colors cursor-pointer group">
+                      <td className="px-6 py-4 w-[140px]">
+                        <span className="font-semibold text-primary">{invoice.invoiceNumber}</span>
+                      </td>
+                      <td className="px-6 py-4">
+                        <span className="font-medium text-foreground">{invoice.customer}</span>
+                      </td>
+                      <td className="px-6 py-4 w-[160px]">
+                        <span className="font-semibold text-foreground">
+                          ₹{invoice.amount.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                        </span>
+                      </td>
+                      <td className="px-6 py-4 w-[120px]">
+                        <Badge variant="outline" className={cn("font-medium capitalize", statusStyles[invoice.status])}>
+                          {invoice.status}
+                        </Badge>
+                      </td>
+                      <td className="px-6 py-4 w-[140px]">
+                        <span className="text-sm text-muted-foreground">{invoice.issueDate}</span>
+                      </td>
+                      <td className="px-6 py-4 w-[140px]">
+                        <span className="text-sm text-muted-foreground">{invoice.dueDate}</span>
+                      </td>
+                      <td className="px-6 py-4 text-right w-[100px]">
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="h-8 w-8 p-0 opacity-0 group-hover:opacity-100 transition-opacity"
+                            >
+                              <span className="sr-only">Open menu</span>
+                              <svg
+                                xmlns="http://www.w3.org/2000/svg"
+                                width="16"
+                                height="16"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="2"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                              >
+                                <circle cx="12" cy="12" r="1" />
+                                <circle cx="12" cy="5" r="1" />
+                                <circle cx="12" cy="19" r="1" />
+                              </svg>
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end" className="w-[160px]">
+                            <DropdownMenuItem asChild>
+                              <Link href={`/dashboard/invoices/${invoice.id}`}>
+                                <Eye className="mr-2 h-4 w-4" />
+                                View
+                              </Link>
+                            </DropdownMenuItem>
+                            <DropdownMenuItem>
+                              <Edit className="mr-2 h-4 w-4" />
+                              Edit
+                            </DropdownMenuItem>
+                            <DropdownMenuItem>
+                              <Download className="mr-2 h-4 w-4" />
+                              Download PDF
+                            </DropdownMenuItem>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem
+                              className="text-red-600 dark:text-red-400"
+                              onClick={() => handleDelete(invoice.id)}
+                            >
+                              <Trash2 className="mr-2 h-4 w-4" />
+                              Delete
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      </td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           </div>
