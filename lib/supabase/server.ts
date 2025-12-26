@@ -8,7 +8,7 @@ export async function createClient() {
 
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    process.env.SUPABASE_SERVICE_ROLE_KEY!, // Service role bypasses RLS
     {
       cookies: {
         getAll() {
@@ -22,11 +22,6 @@ export async function createClient() {
             // This can be ignored if you have middleware refreshing
             // user sessions.
           }
-        },
-      },
-      global: {
-        headers: {
-          "x-user-id": userId || "",
         },
       },
     },
