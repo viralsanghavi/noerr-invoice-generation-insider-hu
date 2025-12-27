@@ -1,35 +1,33 @@
 "use server"
 
 import { auth } from "@clerk/nextjs/server"
-import { createClient } from "@/lib/supabase/server"
+import { query } from "@/lib/db"
 import { revalidatePath } from "next/cache"
 
 export async function getCustomers() {
   const { userId } = await auth()
   if (!userId) throw new Error("Unauthorized")
 
-  const supabase = await createClient()
+  const { rows } = await query(
+    `
+      SELECT *
+      FROM customers
+      WHERE user_id = $1
+      ORDER BY created_at DESC
+    `,
+    [userId],
+  )
 
-  const { data, error } = await supabase
-    .from("customers")
-    .select("*")
-    .eq("user_id", userId)
-    .order("created_at", { ascending: false })
-
-  if (error) throw error
-  return data
+  return rows
 }
 
 export async function getCustomerById(id: string) {
   const { userId } = await auth()
   if (!userId) throw new Error("Unauthorized")
 
-  const supabase = await createClient()
+  const { rows } = await query("SELECT * FROM customers WHERE id = $1 AND user_id = $2", [id, userId])
 
-  const { data, error } = await supabase.from("customers").select("*").eq("id", id).eq("user_id", userId).single()
-
-  if (error) throw error
-  return data
+  return rows[0] ?? null
 }
 
 export async function createCustomer(customerData: {
@@ -42,23 +40,26 @@ export async function createCustomer(customerData: {
   const { userId } = await auth()
   if (!userId) throw new Error("Unauthorized")
 
-  const supabase = await createClient()
-
-  const { data, error } = await supabase
-    .from("customers")
-    .insert({
-      ...customerData,
-      user_id: userId,
-    })
-    .select()
-    .single()
-
-  if (error) throw error
+  const { rows } = await query(
+    `
+      INSERT INTO customers (customer_id, name, email, phone, address, user_id)
+      VALUES ($1, $2, $3, $4, $5, $6)
+      RETURNING *
+    `,
+    [
+      customerData.customer_id,
+      customerData.name,
+      customerData.email ?? null,
+      customerData.phone ?? null,
+      customerData.address ?? null,
+      userId,
+    ],
+  )
 
   revalidatePath("/dashboard/customers")
   revalidatePath("/dashboard/invoices/new")
 
-  return data
+  return rows[0] ?? null
 }
 
 export async function updateCustomer(
@@ -74,32 +75,36 @@ export async function updateCustomer(
   const { userId } = await auth()
   if (!userId) throw new Error("Unauthorized")
 
-  const supabase = await createClient()
+  const allowedFields = ["customer_id", "name", "email", "phone", "address"]
+  const entries = Object.entries(updates).filter(([key, value]) => allowedFields.includes(key) && value !== undefined)
 
-  const { data, error } = await supabase
-    .from("customers")
-    .update(updates)
-    .eq("id", id)
-    .eq("user_id", userId)
-    .select()
-    .single()
+  if (!entries.length) {
+    throw new Error("No valid fields to update.")
+  }
 
-  if (error) throw error
+  const setClauses = entries.map(([key], index) => `${key} = $${index + 1}`)
+  const values = entries.map(([, value]) => value)
+
+  const { rows } = await query(
+    `
+      UPDATE customers
+      SET ${setClauses.join(", ")}
+      WHERE id = $${entries.length + 1} AND user_id = $${entries.length + 2}
+      RETURNING *
+    `,
+    [...values, id, userId],
+  )
 
   revalidatePath("/dashboard/customers")
 
-  return data
+  return rows[0] ?? null
 }
 
 export async function deleteCustomer(id: string) {
   const { userId } = await auth()
   if (!userId) throw new Error("Unauthorized")
 
-  const supabase = await createClient()
-
-  const { error } = await supabase.from("customers").delete().eq("id", id).eq("user_id", userId)
-
-  if (error) throw error
+  await query("DELETE FROM customers WHERE id = $1 AND user_id = $2", [id, userId])
 
   revalidatePath("/dashboard/customers")
 }

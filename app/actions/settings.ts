@@ -1,19 +1,16 @@
 "use server"
 
 import { auth } from "@clerk/nextjs/server"
-import { createClient } from "@/lib/supabase/server"
+import { query } from "@/lib/db"
 import { revalidatePath } from "next/cache"
 
 export async function getSettings() {
   const { userId } = await auth()
   if (!userId) throw new Error("Unauthorized")
 
-  const supabase = await createClient()
+  const { rows } = await query("SELECT * FROM settings WHERE user_id = $1", [userId])
 
-  const { data, error } = await supabase.from("settings").select("*").eq("user_id", userId).single()
-
-  if (error && error.code !== "PGRST116") throw error
-  return data
+  return rows[0] ?? null
 }
 
 export async function upsertSettings(settingsData: {
@@ -36,22 +33,72 @@ export async function upsertSettings(settingsData: {
   const { userId } = await auth()
   if (!userId) throw new Error("Unauthorized")
 
-  const supabase = await createClient()
+  const fields = [
+    "company_name",
+    "payee_name",
+    "address",
+    "phone",
+    "email",
+    "logo_url",
+    "tax_rate",
+    "currency",
+    "payment_terms",
+    "invoice_number_format",
+    "invoice_prefix",
+    "bank_name",
+    "account_number",
+    "ifsc_code",
+    "account_holder_name",
+  ]
 
-  const { data, error } = await supabase
-    .from("settings")
-    .upsert({
-      ...settingsData,
-      user_id: userId,
-    })
-    .select()
-    .single()
+  const insertValues = fields.map((key) => settingsData[key as keyof typeof settingsData] ?? null)
 
-  if (error) throw error
+  const { rows } = await query(
+    `
+      INSERT INTO settings (
+        user_id,
+        company_name,
+        payee_name,
+        address,
+        phone,
+        email,
+        logo_url,
+        tax_rate,
+        currency,
+        payment_terms,
+        invoice_number_format,
+        invoice_prefix,
+        bank_name,
+        account_number,
+        ifsc_code,
+        account_holder_name
+      )
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+      ON CONFLICT (user_id)
+      DO UPDATE SET
+        company_name = EXCLUDED.company_name,
+        payee_name = EXCLUDED.payee_name,
+        address = EXCLUDED.address,
+        phone = EXCLUDED.phone,
+        email = EXCLUDED.email,
+        logo_url = EXCLUDED.logo_url,
+        tax_rate = EXCLUDED.tax_rate,
+        currency = EXCLUDED.currency,
+        payment_terms = EXCLUDED.payment_terms,
+        invoice_number_format = EXCLUDED.invoice_number_format,
+        invoice_prefix = EXCLUDED.invoice_prefix,
+        bank_name = EXCLUDED.bank_name,
+        account_number = EXCLUDED.account_number,
+        ifsc_code = EXCLUDED.ifsc_code,
+        account_holder_name = EXCLUDED.account_holder_name
+      RETURNING *
+    `,
+    [userId, ...insertValues],
+  )
 
   revalidatePath("/dashboard/settings")
 
-  return data
+  return rows[0] ?? null
 }
 
 // Alias for backward compatibility
